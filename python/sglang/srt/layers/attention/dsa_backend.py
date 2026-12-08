@@ -1813,8 +1813,16 @@ class DeepseekSparseAttnBackend(
             extend_seq_lens_cpu = [self.speculative_num_draft_tokens] * batch_size
             forward_batch.extend_seq_lens_cpu = extend_seq_lens_cpu
 
+            # Fill constant per-req qo lengths on-device to avoid a synchronous
+            # pageable H2D copy from torch.tensor(list, device=cuda).
+            extend_seq_lens = torch.full(
+                (batch_size,),
+                self.speculative_num_draft_tokens,
+                dtype=torch.int32,
+                device=device,
+            )
             seqlens_expanded = seqlens_expand_triton(
-                torch.tensor(extend_seq_lens_cpu, dtype=torch.int32, device=device),
+                extend_seq_lens,
                 cache_seqlens_int32,
                 self.speculative_num_draft_tokens * batch_size,
                 self.speculative_num_draft_tokens,

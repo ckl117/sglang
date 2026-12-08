@@ -1063,6 +1063,31 @@ class Ernie5_5_MoeForCausalLM(nn.Module):
             ),
         )
 
+    def postprocess_cp_output(self, hidden_states, forward_batch):
+        from sglang.srt.layers.cp.utils import cp_gather_after_forward
+
+        hidden_states, pre_hc_head, aux_hidden_states = hidden_states
+        stream = torch.cuda.current_stream()
+        hidden_states = cp_gather_after_forward(hidden_states, forward_batch, stream)
+        pre_hc_head = cp_gather_after_forward(pre_hc_head, forward_batch, stream)
+        if self.capture_aux_hidden_states and aux_hidden_states:
+            aux_hidden_states = [
+                cp_gather_after_forward(aux, forward_batch, stream)
+                for aux in aux_hidden_states
+            ]
+        else:
+            aux_hidden_states = None
+        return self.logits_processor(
+            forward_batch.input_ids,
+            hidden_states,
+            self.lm_head,
+            forward_batch,
+            aux_hidden_states=aux_hidden_states,
+            hidden_states_before_norm=(
+                None if aux_hidden_states is not None else pre_hc_head
+            ),
+        )
+
     def get_embed_and_head(self) -> Tuple[torch.Tensor, torch.Tensor]:
         return self.model.embed_tokens.weight, self.lm_head.weight
 
